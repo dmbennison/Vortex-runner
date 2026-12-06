@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Vortex Runner</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- HUD -->
+        <div id="hud" class="hidden">
+            <div class="hud-left">
+                <div class="hud-label">SCORE</div>
+                <div id="score-val" class="hud-value">0</div>
+            </div>
+            <div class="hud-center">
+                <div class="hud-label">WAVE</div>
+                <div id="wave-val" class="hud-value">1</div>
+            </div>
+            <div class="hud-right">
+                <div class="hud-label">SHIELD</div>
+                <div id="shield-bar-container">
+                    <div id="shield-bar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen" class="overlay">
+            <h1 class="title">VORTEX RUNNER</h1>
+            <p class="subtitle">Rotate the tunnel. Blast the swarm. Survive the abyss.</p>
+            <div class="controls-info">
+                <p><strong>Desktop:</strong> <span>&larr; / &rarr;</span> or <span>A / D</span> to Rotate Vortex &bull; <span>SPACE</span> or <span>UP</span> to Fire</p>
+                <p><strong>Touch / Safari iOS:</strong> Touch Left/Right sides to Rotate &bull; Tap Fire button</p>
+            </div>
+            <button id="start-btn" class="btn">LAUNCH</button>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="gameover-screen" class="overlay hidden">
+            <h1 class="title danger">SHIP DESTROYED</h1>
+            <p class="final-score">FINAL SCORE: <span id="final-score-val">0</span></p>
+            <p class="high-score">BEST: <span id="high-score-val">0</span></p>
+            <button id="restart-btn" class="btn">RELAUNCH</button>
+        </div>
+
+        <!-- Touch Controls for Mobile Safari / iPad -->
+        <div id="touch-controls" class="hidden">
+            <div id="touch-left" class="touch-zone">
+                <span>&#9664;</span>
+            </div>
+            <div id="touch-fire" class="touch-fire-btn">FIRE</div>
+            <div id="touch-right" class="touch-zone">
+                <span>&#9654;</span>
+            </div>
+        </div>
+    </div>
+    <script src="game.js"></script>
+</body>
+</html>

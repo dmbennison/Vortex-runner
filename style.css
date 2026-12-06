@@ -1,0 +1,229 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    background-color: #05050a;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #ffffff;
+}
+
+#game-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* HUD */
+#hud {
+    position: absolute;
+    top: 20px;
+    left: 24px;
+    right: 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 10;
+}
+
+.hud-label {
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: #6ee7ff;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+}
+
+.hud-value {
+    font-size: 28px;
+    font-weight: 800;
+    text-shadow: 0 0 12px rgba(110, 231, 255, 0.7);
+}
+
+.hud-center {
+    text-align: center;
+}
+
+.hud-right {
+    text-align: right;
+}
+
+#shield-bar-container {
+    width: 160px;
+    height: 14px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(110, 231, 255, 0.5);
+    border-radius: 7px;
+    overflow: hidden;
+}
+
+#shield-bar {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, #00f0ff, #38bdf8);
+    box-shadow: 0 0 10px #00f0ff;
+    transition: width 0.15s ease-out, background 0.2s;
+}
+
+/* Overlays */
+.overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(10, 14, 30, 0.75) 0%, rgba(3, 5, 12, 0.94) 100%);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 20px;
+    z-index: 20;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.title {
+    font-size: clamp(36px, 7vw, 68px);
+    font-weight: 900;
+    letter-spacing: 6px;
+    color: #ffffff;
+    text-shadow: 0 0 20px #00f0ff, 0 0 40px #0077ff;
+    margin-bottom: 12px;
+}
+
+.title.danger {
+    text-shadow: 0 0 20px #ff3b5c, 0 0 40px #ff0033;
+}
+
+.subtitle {
+    font-size: clamp(14px, 2.5vw, 18px);
+    color: #a5b4fc;
+    margin-bottom: 28px;
+    letter-spacing: 1px;
+}
+
+.controls-info {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(110, 231, 255, 0.25);
+    border-radius: 12px;
+    padding: 16px 24px;
+    margin-bottom: 32px;
+    font-size: 14px;
+    line-height: 1.8;
+    color: #cbd5e1;
+}
+
+.controls-info span {
+    display: inline-block;
+    background: rgba(0, 240, 255, 0.15);
+    border: 1px solid rgba(0, 240, 255, 0.4);
+    color: #6ee7ff;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.final-score {
+    font-size: 26px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    color: #6ee7ff;
+}
+
+.high-score {
+    font-size: 16px;
+    color: #94a3b8;
+    margin-bottom: 28px;
+    letter-spacing: 2px;
+}
+
+.btn {
+    padding: 16px 44px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: #05050a;
+    background: #00f0ff;
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+    box-shadow: 0 0 25px rgba(0, 240, 255, 0.6);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.btn:hover {
+    transform: scale(1.05);
+    background: #6ee7ff;
+    box-shadow: 0 0 35px rgba(0, 240, 255, 0.9);
+}
+
+.btn:active {
+    transform: scale(0.97);
+}
+
+/* Touch controls */
+#touch-controls {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    right: 20px;
+    height: 90px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 15;
+    pointer-events: none;
+}
+
+.touch-zone, .touch-fire-btn {
+    pointer-events: auto;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-radius: 50%;
+    background: rgba(0, 240, 255, 0.12);
+    border: 2px solid rgba(0, 240, 255, 0.35);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 22px;
+    font-weight: bold;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.touch-zone {
+    width: 74px;
+    height: 74px;
+}
+
+.touch-fire-btn {
+    width: 84px;
+    height: 84px;
+    font-size: 15px;
+    letter-spacing: 1px;
+    background: rgba(255, 59, 92, 0.18);
+    border-color: rgba(255, 59, 92, 0.5);
+}
+
+.touch-zone:active, .touch-fire-btn:active {
+    background: rgba(0, 240, 255, 0.35);
+    transform: scale(0.94);
+}
