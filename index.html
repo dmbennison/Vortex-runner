@@ -18,8 +18,10 @@
                 <div id="score-val" class="hud-value">0</div>
             </div>
             <div class="hud-center">
-                <div class="hud-label">WAVE</div>
-                <div id="wave-val" class="hud-value">1</div>
+                <div class="hud-label">LEVEL <span id="level-val">1</span></div>
+                <div id="level-bar-container">
+                    <div id="level-bar"></div>
+                </div>
             </div>
             <div class="hud-right">
                 <div class="hud-label">SHIELD</div>
@@ -29,10 +31,16 @@
             </div>
         </div>
 
+        <!-- Level Complete Banner -->
+        <div id="level-banner" class="level-banner hidden">
+            <div id="level-banner-title" class="banner-title">LEVEL 1 COMPLETE</div>
+            <div id="level-banner-sub" class="banner-sub">SHIELD BOOSTED +30%</div>
+        </div>
+
         <!-- Start Screen -->
         <div id="start-screen" class="overlay">
             <h1 class="title">VORTEX RUNNER</h1>
-            <p class="subtitle">Rotate the tunnel. Blast the swarm. Survive the abyss.</p>
+            <p class="subtitle">Clear each sector. Boost your shields. Survive deeper into the vortex.</p>
             <div class="controls-info">
                 <p><strong>Desktop:</strong> <span>&larr; / &rarr;</span> or <span>A / D</span> to Rotate Vortex &bull; <span>SPACE</span> or <span>UP</span> to Fire</p>
                 <p><strong>Touch / Safari iOS:</strong> Touch Left/Right sides to Rotate &bull; Tap Fire button</p>
@@ -44,7 +52,7 @@
         <div id="gameover-screen" class="overlay hidden">
             <h1 class="title danger">SHIP DESTROYED</h1>
             <p class="final-score">FINAL SCORE: <span id="final-score-val">0</span></p>
-            <p class="high-score">BEST: <span id="high-score-val">0</span></p>
+            <p class="high-score">LEVEL REACHED: <span id="final-level-val">1</span> &bull; BEST: <span id="high-score-val">0</span></p>
             <button id="restart-btn" class="btn">RELAUNCH</button>
         </div>
 

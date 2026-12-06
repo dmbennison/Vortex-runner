@@ -49,7 +49,8 @@ canvas {
     letter-spacing: 2px;
     color: #6ee7ff;
     text-transform: uppercase;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+    font-weight: 700;
 }
 
 .hud-value {
@@ -60,10 +61,30 @@ canvas {
 
 .hud-center {
     text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 }
 
 .hud-right {
     text-align: right;
+}
+
+#level-bar-container {
+    width: 150px;
+    height: 10px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(168, 85, 247, 0.6);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+#level-bar {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, #a855f7, #38bdf8);
+    box-shadow: 0 0 10px #a855f7;
+    transition: width 0.12s linear;
 }
 
 #shield-bar-container {
@@ -80,7 +101,48 @@ canvas {
     height: 100%;
     background: linear-gradient(90deg, #00f0ff, #38bdf8);
     box-shadow: 0 0 10px #00f0ff;
-    transition: width 0.15s ease-out, background 0.2s;
+    transition: width 0.2s ease-out, background 0.2s;
+}
+
+/* Level Complete Banner */
+.level-banner {
+    position: absolute;
+    top: 26%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 18;
+    background: rgba(5, 10, 24, 0.78);
+    border: 1px solid rgba(0, 240, 255, 0.55);
+    border-radius: 16px;
+    padding: 18px 36px;
+    box-shadow: 0 0 30px rgba(0, 240, 255, 0.35);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    animation: bannerPop 0.35s ease-out;
+}
+
+@keyframes bannerPop {
+    0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+    100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+.banner-title {
+    font-size: clamp(24px, 4.5vw, 38px);
+    font-weight: 900;
+    letter-spacing: 4px;
+    color: #ffffff;
+    text-shadow: 0 0 16px #00f0ff;
+    margin-bottom: 6px;
+}
+
+.banner-sub {
+    font-size: clamp(14px, 2.5vw, 18px);
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #4ade80;
+    text-shadow: 0 0 12px rgba(74, 222, 128, 0.8);
 }
 
 /* Overlays */

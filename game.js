@@ -1,7 +1,7 @@
 /**
  * VORTEX RUNNER
- * Safari-compatible 3D-projected tunnel shooter using HTML5 Canvas & Web Audio API.
- * Rotating the tunnel (Left/Right) revolves all obstacles, enemies, and projectiles around the ship.
+ * Safari-compatible 3D-projected tunnel shooter with progressive levels,
+ * shield boosts on level completion, and varied tunnel hazards & alien ships.
  */
 
 (() => {
@@ -11,11 +11,16 @@
     // UI Elements
     const hud = document.getElementById('hud');
     const scoreVal = document.getElementById('score-val');
-    const waveVal = document.getElementById('wave-val');
+    const levelVal = document.getElementById('level-val');
+    const levelBar = document.getElementById('level-bar');
     const shieldBar = document.getElementById('shield-bar');
+    const levelBanner = document.getElementById('level-banner');
+    const levelBannerTitle = document.getElementById('level-banner-title');
+    const levelBannerSub = document.getElementById('level-banner-sub');
     const startScreen = document.getElementById('start-screen');
     const gameoverScreen = document.getElementById('gameover-screen');
     const finalScoreVal = document.getElementById('final-score-val');
+    const finalLevelVal = document.getElementById('final-level-val');
     const highScoreVal = document.getElementById('high-score-val');
     const startBtn = document.getElementById('start-btn');
     const restartBtn = document.getElementById('restart-btn');
@@ -43,7 +48,7 @@
         touchControls.classList.remove('hidden');
     }
 
-    // --- Web Audio Synthesizer (Safari compatible: unlocked on user click) ---
+    // --- Web Audio Synthesizer (Safari compatible: unlocked on user gesture) ---
     let audioCtx = null;
 
     function initAudio() {
@@ -59,6 +64,26 @@
     function playSound(type) {
         if (!audioCtx) return;
         const now = audioCtx.currentTime;
+
+        if (type === 'levelUp') {
+            // Ascending harmonic arpeggio for level completion & shield boost
+            const notes = [440, 554.37, 659.25, 880];
+            notes.forEach((freq, idx) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'triangle';
+                const t = now + idx * 0.08;
+                osc.frequency.setValueAtTime(freq, t);
+                gain.gain.setValueAtTime(0.16, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+                osc.start(t);
+                osc.stop(t + 0.28);
+            });
+            return;
+        }
+
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.connect(gain);
@@ -96,36 +121,49 @@
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
             osc.start(now);
             osc.stop(now + 0.25);
+        } else if (type === 'deflect') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(620, now);
+            osc.frequency.exponentialRampToValueAtTime(940, now + 0.08);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.start(now);
+            osc.stop(now + 0.08);
         }
     }
 
     // --- Game Constants & Perspective Math ---
-    // Camera is at z = 0 looking down +Z into the vortex.
-    // Ship hovers at z = SHIP_Z at the bottom of the tunnel (world angle = Math.PI / 2).
     const FOV = 360;
     const TUNNEL_RADIUS = 240;
     const MAX_Z = 2400;
     const SHIP_Z = 210;
     const SHIP_WORLD_ANGLE = Math.PI / 2; // Bottom center of screen
-    const SIDES = 12; // 12-sided polygonal vortex tube
+    const SIDES = 12;
+
+    // Level Color Palettes (hue shifts as player descends deeper into the vortex)
+    const LEVEL_HUES = [195, 275, 150, 35, 330, 175, 220, 15];
 
     // Game State
     let gameState = 'START'; // START, PLAYING, GAMEOVER
     let score = 0;
     let highScore = parseInt(localStorage.getItem('vortexRunnerHighScore') || '0', 10);
-    let wave = 1;
+    let level = 1;
+    let levelDistance = 0;
+    let levelTargetDistance = 12000;
     let shield = 100;
-    let vortexAngle = 0; // Cumulative rotation of the vortex
+    let shieldFlash = 0;
+    let vortexAngle = 0;
     let vortexAngularVel = 0;
     let tunnelScrollZ = 0;
     let screenShake = 0;
     let shipRoll = 0;
     let lastFireTime = 0;
     let spawnTimer = 0;
+    let bannerTimer = 0;
     let lastTime = 0;
 
     // Entities
-    let entities = []; // Asteroids & Aliens
+    let entities = [];
     let playerBullets = [];
     let enemyBullets = [];
     let particles = [];
@@ -160,6 +198,7 @@
     function bindTouch(el, prop) {
         el.addEventListener('touchstart', (e) => {
             e.preventDefault();
+            initAudio();
             keys[prop] = true;
         }, { passive: false });
         el.addEventListener('touchend', (e) => {
@@ -184,17 +223,15 @@
         return { x, y, scale, worldAngle };
     }
 
-    // Shortest angular difference between two angles (-PI to PI)
     function angleDiff(a, b) {
         let d = (a - b + Math.PI) % (Math.PI * 2);
         if (d < 0) d += Math.PI * 2;
         return d - Math.PI;
     }
 
-    // --- Entity Spawning ---
-    function createAsteroidPolygon() {
+    // --- Obstacle & Enemy Generators ---
+    function createAsteroidPolygon(vertices = 9) {
         const pts = [];
-        const vertices = 9;
         for (let i = 0; i < vertices; i++) {
             const a = (i / vertices) * Math.PI * 2;
             const r = 0.72 + Math.random() * 0.35;
@@ -203,36 +240,133 @@
         return pts;
     }
 
-    function spawnWaveEntity() {
-        const isAlien = Math.random() < Math.min(0.28 + wave * 0.04, 0.55);
-        const localAngle = Math.random() * Math.PI * 2;
+    function spawnEntityForLevel() {
+        const speedMult = 1 + (level - 1) * 0.11;
+        const baseAngle = Math.random() * Math.PI * 2;
 
-        if (isAlien) {
-            entities.push({
-                type: 'alien',
-                localAngle: localAngle,
-                radialDist: TUNNEL_RADIUS * 0.76,
-                z: MAX_Z,
-                speed: 440 + wave * 28,
-                radius: 26,
-                hp: 2,
-                strafeDir: Math.random() < 0.5 ? 1 : -1,
-                strafeSpeed: (0.45 + Math.random() * 0.4) * (1 + wave * 0.06),
-                fireCooldown: 0.9 + Math.random() * 1.1,
-                pulse: Math.random() * Math.PI * 2
-            });
-        } else {
+        // Weighted obstacle pool that expands as levels increase
+        const pool = [
+            { type: 'asteroid', weight: 30 },
+            { type: 'alien', weight: 24 + level * 2 },
+            { type: 'mine', weight: level >= 1 ? 18 + level : 0 },
+            { type: 'laserGate', weight: level >= 2 ? 16 + level * 1.5 : 0 },
+            { type: 'boulderCluster', weight: level >= 2 ? 15 + level : 0 },
+            { type: 'alienGunship', weight: level >= 3 ? 12 + level * 2 : 0 }
+        ];
+
+        const totalWeight = pool.reduce((sum, item) => sum + item.weight, 0);
+        let roll = Math.random() * totalWeight;
+        let chosen = 'asteroid';
+        for (const item of pool) {
+            roll -= item.weight;
+            if (roll <= 0) {
+                chosen = item.type;
+                break;
+            }
+        }
+
+        if (chosen === 'asteroid') {
             entities.push({
                 type: 'asteroid',
-                localAngle: localAngle,
+                localAngle: baseAngle,
                 radialDist: TUNNEL_RADIUS * 0.78,
                 z: MAX_Z,
-                speed: 520 + wave * 35 + Math.random() * 120,
-                radius: 30 + Math.random() * 12,
+                speed: (520 + Math.random() * 110) * speedMult,
+                radius: 30 + Math.random() * 11,
                 hp: 3,
+                destructible: true,
+                points: 75,
+                damage: 25,
                 spin: (Math.random() - 0.5) * 3,
                 rot: Math.random() * Math.PI * 2,
-                shape: createAsteroidPolygon()
+                shape: createAsteroidPolygon(9)
+            });
+        } else if (chosen === 'boulderCluster') {
+            // Spawns a tight formation of 2 to 3 smaller fast-moving rocks
+            const count = level >= 4 ? 3 : 2;
+            for (let k = 0; k < count; k++) {
+                entities.push({
+                    type: 'asteroid',
+                    localAngle: baseAngle + (k - (count - 1) / 2) * 0.42,
+                    radialDist: TUNNEL_RADIUS * 0.78,
+                    z: MAX_Z + k * 90,
+                    speed: (580 + Math.random() * 80) * speedMult,
+                    radius: 22,
+                    hp: 2,
+                    destructible: true,
+                    points: 60,
+                    damage: 20,
+                    spin: (Math.random() - 0.5) * 4.5,
+                    rot: Math.random() * Math.PI * 2,
+                    shape: createAsteroidPolygon(7)
+                });
+            }
+        } else if (chosen === 'mine') {
+            // Proximity Plasma Mine: pulses and slowly drifts; explodes if shot or touched
+            entities.push({
+                type: 'mine',
+                localAngle: baseAngle,
+                radialDist: TUNNEL_RADIUS * 0.78,
+                z: MAX_Z,
+                speed: 470 * speedMult,
+                radius: 28,
+                hp: 1,
+                destructible: true,
+                points: 110,
+                damage: 32,
+                driftSpeed: (Math.random() < 0.5 ? 1 : -1) * 0.25,
+                pulse: Math.random() * Math.PI * 2
+            });
+        } else if (chosen === 'laserGate') {
+            // Rotating Energy Barrier spanning an arc of the tunnel wall (indestructible — must rotate around!)
+            const arcSpan = Math.min(1.55, 0.95 + level * 0.07); // radians
+            entities.push({
+                type: 'laserGate',
+                localAngle: baseAngle,
+                radialDist: TUNNEL_RADIUS * 0.78,
+                z: MAX_Z,
+                speed: 460 * speedMult,
+                arcSpan: arcSpan,
+                rotSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.35 + level * 0.08),
+                destructible: false,
+                damage: 30,
+                pulse: 0
+            });
+        } else if (chosen === 'alien') {
+            // Agile Alien Interceptor: strafes and fires single plasma bolts
+            entities.push({
+                type: 'alien',
+                localAngle: baseAngle,
+                radialDist: TUNNEL_RADIUS * 0.76,
+                z: MAX_Z,
+                speed: 440 * speedMult,
+                radius: 26,
+                hp: 2,
+                destructible: true,
+                points: 150,
+                damage: 28,
+                strafeDir: Math.random() < 0.5 ? 1 : -1,
+                strafeSpeed: (0.48 + Math.random() * 0.35) * (1 + level * 0.05),
+                fireCooldown: Math.max(0.65, 1.35 - level * 0.08),
+                pulse: Math.random() * Math.PI * 2
+            });
+        } else if (chosen === 'alienGunship') {
+            // Heavy Alien Gunship: armored hull, fires twin spread shots
+            entities.push({
+                type: 'alienGunship',
+                localAngle: baseAngle,
+                radialDist: TUNNEL_RADIUS * 0.75,
+                z: MAX_Z,
+                speed: 370 * speedMult,
+                radius: 36,
+                hp: 4 + Math.floor(level / 3),
+                destructible: true,
+                points: 300,
+                damage: 35,
+                strafeDir: Math.random() < 0.5 ? 1 : -1,
+                strafeSpeed: 0.32 * (1 + level * 0.04),
+                fireCooldown: Math.max(0.95, 1.8 - level * 0.08),
+                pulse: Math.random() * Math.PI * 2
             });
         }
     }
@@ -254,16 +388,49 @@
         }
     }
 
+    // --- Level Progression & Shield Boost ---
+    function completeLevel() {
+        const completedLevel = level;
+        level += 1;
+        levelDistance = 0;
+        // Each subsequent level is longer and faster
+        levelTargetDistance = Math.round(12000 * (1 + (level - 1) * 0.18));
+
+        // Grant +30% Shield Boost (capped at 100%) + level clear score bonus
+        const boostAmount = 30;
+        const prevShield = shield;
+        shield = Math.min(100, shield + boostAmount);
+        const actualGain = Math.round(shield - prevShield);
+        score += completedLevel * 250;
+        shieldFlash = 1.0;
+
+        playSound('levelUp');
+        updateHUD();
+
+        // Show Level Complete Banner
+        levelBannerTitle.textContent = `LEVEL ${completedLevel} COMPLETE`;
+        levelBannerSub.textContent = actualGain > 0
+            ? `SHIELD BOOSTED +${actualGain}%`
+            : `SHIELDS AT MAXIMUM (100%)`;
+        levelBanner.classList.remove('hidden');
+        bannerTimer = 2.6;
+    }
+
     // --- Game Lifecycle ---
     function resetGame() {
         score = 0;
-        wave = 1;
+        level = 1;
+        levelDistance = 0;
+        levelTargetDistance = 12000;
         shield = 100;
+        shieldFlash = 0;
         vortexAngle = 0;
         vortexAngularVel = 0;
         tunnelScrollZ = 0;
         screenShake = 0;
         shipRoll = 0;
+        bannerTimer = 0;
+        levelBanner.classList.add('hidden');
         entities = [];
         playerBullets = [];
         enemyBullets = [];
@@ -283,12 +450,14 @@
 
     function triggerGameOver() {
         gameState = 'GAMEOVER';
+        levelBanner.classList.add('hidden');
         playSound('explosion');
         if (score > highScore) {
             highScore = score;
             localStorage.setItem('vortexRunnerHighScore', String(highScore));
         }
         finalScoreVal.textContent = score;
+        finalLevelVal.textContent = level;
         highScoreVal.textContent = highScore;
         hud.classList.add('hidden');
         gameoverScreen.classList.remove('hidden');
@@ -296,7 +465,10 @@
 
     function updateHUD() {
         scoreVal.textContent = score;
-        waveVal.textContent = wave;
+        levelVal.textContent = level;
+        const pct = Math.min(100, (levelDistance / levelTargetDistance) * 100);
+        levelBar.style.width = `${pct}%`;
+
         shieldBar.style.width = `${Math.max(0, shield)}%`;
         if (shield > 50) {
             shieldBar.style.background = 'linear-gradient(90deg, #00f0ff, #38bdf8)';
@@ -323,26 +495,32 @@
     // --- Update Loop ---
     function update(dt) {
         if (gameState !== 'PLAYING') {
-            // Subtle idle rotation on start/gameover screen
             vortexAngle += 0.25 * dt;
             tunnelScrollZ = (tunnelScrollZ + 350 * dt) % 150;
             return;
         }
 
-        // Progression
-        wave = 1 + Math.floor(score / 600);
+        // Level Banner Timer
+        if (bannerTimer > 0) {
+            bannerTimer -= dt;
+            if (bannerTimer <= 0) {
+                levelBanner.classList.add('hidden');
+            }
+        }
+
+        if (shieldFlash > 0) {
+            shieldFlash = Math.max(0, shieldFlash - 1.5 * dt);
+        }
 
         // Rotate Vortex on Left/Right input
-        const ROT_ACCEL = 16.0;
-        const MAX_ROT_SPEED = 3.4;
+        const ROT_ACCEL = 16.5;
+        const MAX_ROT_SPEED = 3.5;
         const FRICTION = 10.0;
 
         if (keys.left && !keys.right) {
-            // Pressing Left rotates vortex clockwise so ship moves counter-clockwise along the rim
             vortexAngularVel += ROT_ACCEL * dt;
             shipRoll = Math.max(-0.45, shipRoll - 4.5 * dt);
         } else if (keys.right && !keys.left) {
-            // Pressing Right rotates vortex counter-clockwise so ship moves clockwise along the rim
             vortexAngularVel -= ROT_ACCEL * dt;
             shipRoll = Math.min(0.45, shipRoll + 4.5 * dt);
         } else {
@@ -353,30 +531,37 @@
         vortexAngularVel = Math.max(-MAX_ROT_SPEED, Math.min(MAX_ROT_SPEED, vortexAngularVel));
         vortexAngle += vortexAngularVel * dt;
 
-        // Scroll tunnel rings forward
-        const tunnelSpeed = 680 + wave * 35;
+        // Scroll tunnel & advance level progress
+        const tunnelSpeed = 680 + (level - 1) * 55;
         tunnelScrollZ = (tunnelScrollZ + tunnelSpeed * dt) % 150;
+        levelDistance += tunnelSpeed * dt;
+
+        if (levelDistance >= levelTargetDistance) {
+            completeLevel();
+        } else {
+            const pct = Math.min(100, (levelDistance / levelTargetDistance) * 100);
+            levelBar.style.width = `${pct}%`;
+        }
 
         // Player Firing
         const now = performance.now() / 1000;
-        if (keys.fire && now - lastFireTime > 0.18) {
+        if (keys.fire && now - lastFireTime > 0.17) {
             lastFireTime = now;
-            // Convert ship's world angle (PI/2) into tunnel local angle so shots travel straight down the vortex lane
             const shotLocalAngle = SHIP_WORLD_ANGLE - vortexAngle;
             playerBullets.push({
                 localAngle: shotLocalAngle,
                 radialDist: TUNNEL_RADIUS * 0.78,
                 z: SHIP_Z + 35,
-                speed: 1750
+                speed: 1800
             });
             playSound('laser');
         }
 
-        // Spawn Enemies & Asteroids
+        // Spawn Enemies & Obstacles (faster cadence at higher levels)
         spawnTimer -= dt;
         if (spawnTimer <= 0) {
-            spawnWaveEntity();
-            const baseInterval = Math.max(0.32, 1.05 - wave * 0.06);
+            spawnEntityForLevel();
+            const baseInterval = Math.max(0.28, 1.02 - (level - 1) * 0.085);
             spawnTimer = baseInterval * (0.7 + Math.random() * 0.6);
         }
 
@@ -389,26 +574,49 @@
             }
         }
 
-        // Update Entities (Asteroids & Aliens)
+        // Update Entities
         for (let i = entities.length - 1; i >= 0; i--) {
             const ent = entities[i];
             ent.z -= ent.speed * dt;
 
             if (ent.type === 'asteroid') {
                 ent.rot += ent.spin * dt;
+            } else if (ent.type === 'mine') {
+                ent.pulse += 7 * dt;
+                ent.localAngle += ent.driftSpeed * dt;
+            } else if (ent.type === 'laserGate') {
+                ent.pulse += 8 * dt;
+                ent.localAngle += ent.rotSpeed * dt;
             } else if (ent.type === 'alien') {
                 ent.pulse += 5 * dt;
                 ent.localAngle += ent.strafeDir * ent.strafeSpeed * dt;
                 ent.fireCooldown -= dt;
 
-                // Aliens fire when within mid-range
-                if (ent.fireCooldown <= 0 && ent.z > 480 && ent.z < 1900) {
-                    ent.fireCooldown = Math.max(0.85, 1.85 - wave * 0.08);
+                if (ent.fireCooldown <= 0 && ent.z > 480 && ent.z < 1950) {
+                    ent.fireCooldown = Math.max(0.75, 1.75 - level * 0.1);
                     enemyBullets.push({
                         localAngle: ent.localAngle,
                         radialDist: ent.radialDist,
                         z: ent.z - 25,
-                        speed: 780 + wave * 30
+                        speed: 780 + level * 42
+                    });
+                    playSound('alienLaser');
+                }
+            } else if (ent.type === 'alienGunship') {
+                ent.pulse += 4 * dt;
+                ent.localAngle += ent.strafeDir * ent.strafeSpeed * dt;
+                ent.fireCooldown -= dt;
+
+                if (ent.fireCooldown <= 0 && ent.z > 520 && ent.z < 2000) {
+                    ent.fireCooldown = Math.max(1.0, 2.1 - level * 0.1);
+                    // Fires twin spread plasma bolts
+                    [-0.14, 0.14].forEach((offset) => {
+                        enemyBullets.push({
+                            localAngle: ent.localAngle + offset,
+                            radialDist: ent.radialDist,
+                            z: ent.z - 30,
+                            speed: 820 + level * 45
+                        });
                     });
                     playSound('alienLaser');
                 }
@@ -419,6 +627,18 @@
             for (let j = playerBullets.length - 1; j >= 0; j--) {
                 const b = playerBullets[j];
                 const zDist = Math.abs(b.z - ent.z);
+
+                if (ent.type === 'laserGate') {
+                    // Laser gates deflect player shots
+                    const angDist = Math.abs(angleDiff(b.localAngle, ent.localAngle));
+                    if (zDist < 45 && angDist < ent.arcSpan * 0.5) {
+                        playerBullets.splice(j, 1);
+                        spawnExplosion(b.localAngle, ent.radialDist, ent.z, '#f43f5e', 5);
+                        playSound('deflect');
+                    }
+                    continue;
+                }
+
                 const angDist = Math.abs(angleDiff(b.localAngle, ent.localAngle));
                 const arcDist = angDist * ent.radialDist;
 
@@ -428,16 +648,13 @@
                     spawnExplosion(b.localAngle, ent.radialDist, ent.z, '#00f0ff', 6);
                     if (ent.hp <= 0) {
                         destroyed = true;
-                        score += ent.type === 'alien' ? 150 : 75;
+                        score += ent.points;
                         updateHUD();
                         playSound('explosion');
-                        spawnExplosion(
-                            ent.localAngle,
-                            ent.radialDist,
-                            ent.z,
-                            ent.type === 'alien' ? '#ff3b5c' : '#fbbf24',
-                            22
-                        );
+                        const boomColor =
+                            ent.type === 'mine' ? '#f97316' :
+                            (ent.type === 'alien' || ent.type === 'alienGunship') ? '#ff3b5c' : '#fbbf24';
+                        spawnExplosion(ent.localAngle, ent.radialDist, ent.z, boomColor, 24);
                     }
                     break;
                 }
@@ -450,19 +667,29 @@
 
             // Check Collision with Player Ship
             if (Math.abs(ent.z - SHIP_Z) < 42) {
-                const entWorldAngle = ent.localAngle + vortexAngle;
-                const angDiffToShip = Math.abs(angleDiff(entWorldAngle, SHIP_WORLD_ANGLE));
-                const arcDistToShip = angDiffToShip * ent.radialDist;
+                if (ent.type === 'laserGate') {
+                    const gateWorldAngle = ent.localAngle + vortexAngle;
+                    const angDiffToShip = Math.abs(angleDiff(gateWorldAngle, SHIP_WORLD_ANGLE));
+                    if (angDiffToShip < ent.arcSpan * 0.5 + 0.06) {
+                        spawnExplosion(SHIP_WORLD_ANGLE - vortexAngle, ent.radialDist, ent.z, '#f43f5e', 24);
+                        entities.splice(i, 1);
+                        damagePlayer(ent.damage);
+                        continue;
+                    }
+                } else {
+                    const entWorldAngle = ent.localAngle + vortexAngle;
+                    const angDiffToShip = Math.abs(angleDiff(entWorldAngle, SHIP_WORLD_ANGLE));
+                    const arcDistToShip = angDiffToShip * ent.radialDist;
 
-                if (arcDistToShip < ent.radius + 18) {
-                    spawnExplosion(ent.localAngle, ent.radialDist, ent.z, '#ff3b5c', 24);
-                    entities.splice(i, 1);
-                    damagePlayer(ent.type === 'alien' ? 30 : 25);
-                    continue;
+                    if (arcDistToShip < ent.radius + 18) {
+                        spawnExplosion(ent.localAngle, ent.radialDist, ent.z, '#ff3b5c', 24);
+                        entities.splice(i, 1);
+                        damagePlayer(ent.damage);
+                        continue;
+                    }
                 }
             }
 
-            // Passed behind camera
             if (ent.z < 20) {
                 entities.splice(i, 1);
             }
@@ -473,7 +700,6 @@
             const eb = enemyBullets[i];
             eb.z -= eb.speed * dt;
 
-            // Check Hit on Player Ship
             if (Math.abs(eb.z - SHIP_Z) < 32) {
                 const bulletWorldAngle = eb.localAngle + vortexAngle;
                 const angDiffToShip = Math.abs(angleDiff(bulletWorldAngle, SHIP_WORLD_ANGLE));
@@ -482,7 +708,7 @@
                 if (arcDistToShip < 22) {
                     spawnExplosion(eb.localAngle, eb.radialDist, eb.z, '#ff3b5c', 14);
                     enemyBullets.splice(i, 1);
-                    damagePlayer(18);
+                    damagePlayer(16 + Math.min(10, level));
                     continue;
                 }
             }
@@ -513,18 +739,19 @@
     function drawVortex() {
         const ringSpacing = 150;
         const numRings = Math.ceil(MAX_Z / ringSpacing);
+        const baseHue = LEVEL_HUES[(level - 1) % LEVEL_HUES.length];
 
         ctx.save();
 
-        // Draw Longitudinal Tunnel Ribs
+        // Longitudinal Tunnel Ribs
         for (let s = 0; s < SIDES; s++) {
             const localAngle = (s / SIDES) * Math.PI * 2;
             const nearPt = project(localAngle, TUNNEL_RADIUS, 40);
             const farPt = project(localAngle, TUNNEL_RADIUS, MAX_Z);
 
             const grad = ctx.createLinearGradient(nearPt.x, nearPt.y, farPt.x, farPt.y);
-            grad.addColorStop(0, 'rgba(0, 240, 255, 0.35)');
-            grad.addColorStop(0.5, 'rgba(99, 102, 241, 0.18)');
+            grad.addColorStop(0, `hsla(${baseHue}, 95%, 60%, 0.35)`);
+            grad.addColorStop(0.5, `hsla(${(baseHue + 40) % 360}, 85%, 55%, 0.18)`);
             grad.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
 
             ctx.strokeStyle = grad;
@@ -535,14 +762,14 @@
             ctx.stroke();
         }
 
-        // Draw Concentric Polygonal Rings from back to front
+        // Concentric Polygonal Rings
         for (let r = numRings; r >= 1; r--) {
             const z = r * ringSpacing - tunnelScrollZ;
             if (z < 30 || z > MAX_Z) continue;
 
             const depthRatio = 1 - z / MAX_Z;
             const alpha = Math.pow(depthRatio, 1.4) * 0.55;
-            const hue = (195 + (r % 2) * 35 + wave * 12) % 360;
+            const hue = (baseHue + (r % 2) * 32) % 360;
 
             ctx.strokeStyle = `hsla(${hue}, 95%, 60%, ${alpha})`;
             ctx.lineWidth = Math.max(1, 3 * depthRatio);
@@ -557,13 +784,13 @@
             ctx.stroke();
         }
 
-        // Glowing Singularity Core at the far end of the vortex
+        // Singularity Core at far end
         const centerX = width * 0.5;
         const centerY = height * 0.48;
         const coreGrad = ctx.createRadialGradient(centerX, centerY, 2, centerX, centerY, 95);
         coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
-        coreGrad.addColorStop(0.25, 'rgba(0, 240, 255, 0.45)');
-        coreGrad.addColorStop(0.6, 'rgba(99, 102, 241, 0.12)');
+        coreGrad.addColorStop(0.25, `hsla(${baseHue}, 95%, 60%, 0.45)`);
+        coreGrad.addColorStop(0.6, `hsla(${(baseHue + 40) % 360}, 85%, 55%, 0.12)`);
         coreGrad.addColorStop(1, 'rgba(5, 5, 10, 0)');
         ctx.fillStyle = coreGrad;
         ctx.beginPath();
@@ -603,6 +830,91 @@
         ctx.restore();
     }
 
+    function drawMine(ent) {
+        const p = project(ent.localAngle, ent.radialDist, ent.z);
+        const r = ent.radius * p.scale;
+        if (r < 1) return;
+
+        const fog = Math.min(1, 1.25 - ent.z / MAX_Z);
+        const pulseScale = 1 + 0.12 * Math.sin(ent.pulse);
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ent.pulse * 0.35);
+
+        // Spiked Plasma Mine Ring
+        const spikes = 8;
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+            const a = (i / (spikes * 2)) * Math.PI * 2;
+            const rad = (i % 2 === 0 ? r * 1.25 * pulseScale : r * 0.65);
+            const vx = Math.cos(a) * rad;
+            const vy = Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+
+        ctx.fillStyle = `rgba(124, 45, 18, ${fog})`;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, 2.2 * p.scale);
+        ctx.strokeStyle = `rgba(249, 115, 22, ${fog})`;
+        ctx.stroke();
+
+        // Flashing Hazard Core
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+        ctx.fillStyle = Math.sin(ent.pulse) > 0
+            ? `rgba(253, 224, 71, ${fog})`
+            : `rgba(239, 68, 68, ${fog})`;
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawLaserGate(ent) {
+        const fog = Math.min(1, 1.25 - ent.z / MAX_Z);
+        const startAng = ent.localAngle - ent.arcSpan * 0.5;
+        const endAng = ent.localAngle + ent.arcSpan * 0.5;
+
+        const pStart = project(startAng, ent.radialDist, ent.z);
+        const pEnd = project(endAng, ent.radialDist, ent.z);
+
+        const segments = 10;
+        ctx.save();
+
+        // Outer Energy Beam Arc
+        ctx.beginPath();
+        for (let i = 0; i <= segments; i++) {
+            const a = startAng + (i / segments) * ent.arcSpan;
+            const pt = project(a, ent.radialDist, ent.z);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.lineWidth = Math.max(3, 12 * pStart.scale);
+        ctx.strokeStyle = `rgba(244, 63, 94, ${fog * 0.75})`;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Bright Inner Plasma Core
+        ctx.lineWidth = Math.max(1.5, 4.5 * pStart.scale);
+        ctx.strokeStyle = `rgba(255, 228, 230, ${fog * (0.7 + 0.3 * Math.sin(ent.pulse))})`;
+        ctx.stroke();
+
+        // Emitter Pylons at each end of the barrier
+        [pStart, pEnd].forEach((pt) => {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, Math.max(2, 9 * pt.scale), 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(225, 29, 72, ${fog})`;
+            ctx.fill();
+            ctx.strokeStyle = `rgba(255, 255, 255, ${fog})`;
+            ctx.lineWidth = Math.max(1, 2 * pt.scale);
+            ctx.stroke();
+        });
+
+        ctx.restore();
+    }
+
     function drawAlien(ent) {
         const p = project(ent.localAngle, ent.radialDist, ent.z);
         const r = ent.radius * p.scale;
@@ -612,7 +924,6 @@
 
         ctx.save();
         ctx.translate(p.x, p.y);
-        // Orient alien relative to tunnel wall
         ctx.rotate(p.worldAngle - Math.PI / 2);
 
         // Swept Alien Interceptor Wings
@@ -631,11 +942,56 @@
         ctx.strokeStyle = `rgba(255, 59, 92, ${fog})`;
         ctx.stroke();
 
-        // Glowing Alien Core
         const glow = 0.7 + 0.3 * Math.sin(ent.pulse);
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(163, 230, 53, ${fog * glow})`;
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawAlienGunship(ent) {
+        const p = project(ent.localAngle, ent.radialDist, ent.z);
+        const r = ent.radius * p.scale;
+        if (r < 1) return;
+
+        const fog = Math.min(1, 1.25 - ent.z / MAX_Z);
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.worldAngle - Math.PI / 2);
+
+        // Heavy Twin-Boom Gunship Hull
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.85);
+        ctx.lineTo(r * 1.1, -r * 0.2);
+        ctx.lineTo(r * 1.45, r * 0.65);
+        ctx.lineTo(r * 0.7, r * 0.45);
+        ctx.lineTo(r * 0.4, r * 0.95);
+        ctx.lineTo(-r * 0.4, r * 0.95);
+        ctx.lineTo(-r * 0.7, r * 0.45);
+        ctx.lineTo(-r * 1.45, r * 0.65);
+        ctx.lineTo(-r * 1.1, -r * 0.2);
+        ctx.closePath();
+
+        ctx.fillStyle = `rgba(88, 28, 135, ${fog})`;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, 2.6 * p.scale);
+        ctx.strokeStyle = `rgba(216, 180, 254, ${fog})`;
+        ctx.stroke();
+
+        // Twin Cannon Pods + Reactor Core
+        const glow = 0.7 + 0.3 * Math.sin(ent.pulse);
+        ctx.fillStyle = `rgba(255, 59, 92, ${fog * glow})`;
+        ctx.beginPath();
+        ctx.arc(-r * 0.75, r * 0.2, r * 0.2, 0, Math.PI * 2);
+        ctx.arc(r * 0.75, r * 0.2, r * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(56, 189, 248, ${fog * glow})`;
         ctx.fill();
 
         ctx.restore();
@@ -649,15 +1005,12 @@
         ctx.strokeStyle = isEnemy ? '#ff3b5c' : '#00f0ff';
         ctx.lineWidth = Math.max(2, (isEnemy ? 7 : 6) * head.scale);
         ctx.lineCap = 'round';
-        ctx.shadowColor = isEnemy ? '#ff3b5c' : '#00f0ff';
-        ctx.shadowBlur = 12;
 
         ctx.beginPath();
         ctx.moveTo(head.x, head.y);
         ctx.lineTo(tail.x, tail.y);
         ctx.stroke();
 
-        // Bright inner core
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(1, 2.5 * head.scale);
         ctx.beginPath();
@@ -668,7 +1021,6 @@
     }
 
     function drawPlayerShip() {
-        // Ship is positioned at the bottom of the vortex (worldAngle = PI / 2)
         const scale = FOV / SHIP_Z;
         const shipX = width * 0.5;
         const shipY = height * 0.48 + TUNNEL_RADIUS * 0.78 * scale;
@@ -676,6 +1028,15 @@
         ctx.save();
         ctx.translate(shipX, shipY);
         ctx.rotate(shipRoll);
+
+        // Shield Recharge Aura when completing a level
+        if (shieldFlash > 0) {
+            ctx.beginPath();
+            ctx.arc(0, 0, 68 * (1.15 - shieldFlash * 0.15), 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(74, 222, 128, ${shieldFlash * 0.85})`;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+        }
 
         // Twin Engine Thruster Glow
         const flicker = 0.85 + Math.random() * 0.3;
@@ -688,16 +1049,15 @@
         ctx.arc(0, 18, 34 * flicker, 0, Math.PI * 2);
         ctx.fill();
 
-        // Rear-view Starfighter Hull (angled slightly into the tunnel perspective)
-        // Left & Right Swept Wings
+        // Rear-view Starfighter Hull
         ctx.beginPath();
-        ctx.moveTo(0, -24);      // Nose pointing into tunnel
-        ctx.lineTo(56, 16);      // Right wingtip
-        ctx.lineTo(24, 18);      // Right inner wing
-        ctx.lineTo(14, 24);      // Right thruster housing
-        ctx.lineTo(-14, 24);     // Left thruster housing
-        ctx.lineTo(-24, 18);     // Left inner wing
-        ctx.lineTo(-56, 16);     // Left wingtip
+        ctx.moveTo(0, -24);
+        ctx.lineTo(56, 16);
+        ctx.lineTo(24, 18);
+        ctx.lineTo(14, 24);
+        ctx.lineTo(-14, 24);
+        ctx.lineTo(-24, 18);
+        ctx.lineTo(-56, 16);
         ctx.closePath();
 
         const hullGrad = ctx.createLinearGradient(0, -24, 0, 24);
@@ -711,7 +1071,7 @@
         ctx.strokeStyle = '#6ee7ff';
         ctx.stroke();
 
-        // Cockpit Canopy (seen from behind/above)
+        // Cockpit Canopy
         ctx.beginPath();
         ctx.moveTo(0, -14);
         ctx.lineTo(10, 4);
@@ -754,11 +1114,9 @@
     function render() {
         ctx.save();
 
-        // Clear background
         ctx.fillStyle = '#05050a';
         ctx.fillRect(0, 0, width, height);
 
-        // Apply impact shake
         if (screenShake > 0) {
             const sx = (Math.random() - 0.5) * screenShake;
             const sy = (Math.random() - 0.5) * screenShake;
@@ -767,7 +1125,7 @@
 
         drawVortex();
 
-        // Painter's algorithm: sort entities back-to-front by Z depth
+        // Painter's algorithm: sort back-to-front by Z depth
         const renderList = [];
         for (const ent of entities) renderList.push({ kind: ent.type, z: ent.z, obj: ent });
         for (const b of playerBullets) renderList.push({ kind: 'pBullet', z: b.z, obj: b });
@@ -777,7 +1135,10 @@
 
         for (const item of renderList) {
             if (item.kind === 'asteroid') drawAsteroid(item.obj);
+            else if (item.kind === 'mine') drawMine(item.obj);
+            else if (item.kind === 'laserGate') drawLaserGate(item.obj);
             else if (item.kind === 'alien') drawAlien(item.obj);
+            else if (item.kind === 'alienGunship') drawAlienGunship(item.obj);
             else if (item.kind === 'pBullet') drawBullet(item.obj, false);
             else if (item.kind === 'eBullet') drawBullet(item.obj, true);
         }
